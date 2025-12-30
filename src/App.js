@@ -1,8 +1,19 @@
 import { useState, useReducer } from "react";
+import "./App.css";
+import {collection, addDoc, deleteDoc, doc, updateDoc, getDocs} from "firebase/firestore";
+import { db } from "./firebase";  
+
+
+// components imports
 import ExpenseForm from "./components/ExpenseForm/ExpenseForm";
 import ExpenseInfo from "./components/ExpenseInfo/ExpenseInfo";
 import ExpenseList from "./components/ExpenseList/ExpenseList";
-import "./App.css";
+
+// react toasts
+import { toast, ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
+
+// import firebase methods here
 
 const reducer = (state, action) => {
   const { payload } = action;
@@ -17,57 +28,104 @@ const reducer = (state, action) => {
         expenses: state.expenses.filter((expense) => expense.id !== payload.id)
       };
     }
-    //add logic for updating the expense here
-    
-    case "UPDATE_EXPENSE":
+    case "UPDATE_EXPENSE": {
+      const expensesDuplicate = state.expenses;
+      expensesDuplicate[payload.expensePos] = payload.expense;
       return {
-        expenses: state.expenses.map((expense) =>
-          expense.id === payload.expense.id ? payload.expense : expense
-        ),
+        expenses: expensesDuplicate
       };
-
+    }
     default:
       return state;
   }
 };
-// Use proper state management for populating the form in the expenseForm component on clicking the edit icon in the Transaction component
+
 function App() {
   const [state, dispatch] = useReducer(reducer, { expenses: [] });
-  const [editingExpense, setEditingExpense] = useState(null);
+  const [expenseToUpdate, setExpenseToUpdate] = useState(null);
 
-  const addExpense = (expense) => {
-    if (editingExpense) {
-      // Update existing expense
-      dispatch({ type: "UPDATE_EXPENSE", payload: { expense } });
-      setEditingExpense(null);
-    } else {
-      dispatch({ type: "ADD_EXPENSE", payload: { expense } });
+  const addExpense = async (expense) => {
+    // add expense to firestore here
+     try {
+    const expenseRef = await addDoc(collection(db, "expenses"), expense);
+    
+    dispatch({
+      type: "ADD_EXPENSE",
+      payload: {
+        expense: { ...expense, id: expenseRef.id }
+      }
+    });
+
+    toast.success("Expense added successfully.");
+  } catch (error) {
+    console.error("Error adding expense: ", error);
+    toast.error("Failed to add expense.");
+  }
+};
+
+  const deleteExpense = async (id) => {
+    try {
+      await deleteDoc(doc(db, "expenses", id));
+      dispatch({ type: "REMOVE_EXPENSE", payload: { id } });
+      toast.success("Expense deleted successfully.");
+    } catch (error) {
+      console.error("Error deleting expense: ", error);
+      toast.error("Failed to delete expense.");
     }
   };
 
-  const deleteExpense = (id) => {
-    dispatch({ type: "REMOVE_EXPENSE", payload: { id } });
+  const resetExpenseToUpdate = () => {
+    setExpenseToUpdate(null);
   };
 
-  const editExpense = (expense) => {
-    setEditingExpense(expense);
-  };
+  const updateExpense = async (expense) => {
+  try {
+    const expenseDocRef = doc(db, "expenses", expense.id);
+
+  
+    await setDoc(expenseDocRef, expense);
+
+    const expensePos = state.expenses
+      .map((exp) => exp.id)
+      .indexOf(expense.id);
+
+    if (expensePos !== -1) {
+      dispatch({
+        type: "UPDATE_EXPENSE",
+        payload: { expensePos, expense }
+      });
+    }
+
+    toast.success("Expense updated successfully.");
+  } catch (error) {
+    console.error("Error updating expense:", error);
+    toast.error("Failed to update expense.");
+  }
+};
+
 
   return (
     <>
+      <ToastContainer />
       <h2 className="mainHeading">Expense Tracker</h2>
       <div className="App">
-        <ExpenseForm addExpense={addExpense} editingExpense={editingExpense} />
+        <ExpenseForm
+          addExpense={addExpense}
+          expenseToUpdate={expenseToUpdate}
+          updateExpense={updateExpense}
+          resetExpenseToUpdate={resetExpenseToUpdate}
+        />
         <div className="expenseContainer">
           <ExpenseInfo expenses={state.expenses} />
           <ExpenseList
             expenses={state.expenses}
             deleteExpense={deleteExpense}
-            editExpense={editExpense}
+            changeExpenseToUpdate={setExpenseToUpdate}
           />
         </div>
       </div>
     </>
   );
 }
+
 export default App;
